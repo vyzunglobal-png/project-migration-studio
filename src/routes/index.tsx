@@ -16,7 +16,6 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { scanAura } from "@/lib/aura-scan.functions";
 import { rarityFor } from "@/lib/aura-rarity";
-import { DemoNotice } from "@/components/vyzun/DemoNotice";
 import { useVyzunSession } from "@/hooks/use-vyzun-session";
 
 export const Route = createFileRoute("/")({
@@ -285,8 +284,6 @@ function ScanPage() {
             {scanning ? t("scan.reading") : t("scan.align")}
           </p>
         </div>
-
-        <DemoNotice className="mt-3">Demo: the AI reading isn’t connected yet, so cards show sample readings.</DemoNotice>
 
         {cameraError && (
           <p className="mt-3 rounded-xl border border-destructive/40 px-4 py-3 text-sm text-muted-foreground">

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { writeVibe } from "@/lib/vibe-write";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { Database } from "@/lib/backend/database.types";
+import type { Database } from "@/integrations/supabase/types";
 function setup(error: { code: string } | null = null) {
   const insert = vi.fn().mockResolvedValue({ error });
   const eq = vi.fn();

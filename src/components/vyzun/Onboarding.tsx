@@ -8,8 +8,6 @@ import { supabase } from "@/integrations/supabase/client";
 import { lovable } from "@/integrations/lovable/index";
 import { claimProfile } from "@/lib/vyzun-account.functions";
 import { Logo, Wordmark } from "./Logo";
-import { DemoNotice } from "./DemoNotice";
-import { isBackendConnected } from "@/lib/backend/status";
 import { cn } from "@/lib/utils";
 
 type Step = "theme" | "language" | "auth" | "profile";
@@ -256,11 +254,10 @@ export function Onboarding() {
             <p className="mt-1 text-sm text-muted-foreground">
               Sign in later if you prefer — guest mode works fully on this device.
             </p>
-            <DemoNotice className="mt-4">Demo: sign-in isn’t connected yet. Use “Continue as Guest” below.</DemoNotice>
             <div className="mt-6 space-y-3">
               <button
                 onClick={signInWithGoogle}
-                disabled={busy || !isBackendConnected}
+                disabled={busy}
                 className="glass-card flex w-full items-center gap-3 px-5 py-4 text-left tap active:tap-active disabled:opacity-60"
               >
                 <Shield className="h-5 w-5 text-cyan" />
@@ -297,7 +294,7 @@ export function Onboarding() {
                 />
                 <button
                   type="submit"
-                  disabled={!isBackendConnected || busy || !email.trim() || !password}
+                  disabled={busy || !email.trim() || !password}
                   className="w-full rounded-xl border border-glass-border py-2.5 text-sm font-semibold tap active:tap-active disabled:opacity-60"
                 >
                   {emailMode === "signup" ? "Create account" : "Sign in"}
@@ -355,7 +352,7 @@ export function Onboarding() {
                   />
                   <button
                     onClick={sendOtp}
-                    disabled={!isBackendConnected || busy || phone.trim().length < 8}
+                    disabled={busy || phone.trim().length < 8}
                     className="w-full rounded-xl border border-glass-border py-2.5 text-sm font-semibold tap active:tap-active disabled:opacity-60"
                   >
                     Send code

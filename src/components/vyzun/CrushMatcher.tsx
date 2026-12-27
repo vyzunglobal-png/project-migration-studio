@@ -3,8 +3,6 @@ import { HeartHandshake, Lock } from "lucide-react";
 import { lovable } from "@/integrations/lovable";
 import { useVyzunSession } from "@/hooks/use-vyzun-session";
 import { PaidActionSheet, type PaidAction } from "@/components/vyzun/PaidActionSheet";
-import { DemoNotice } from "@/components/vyzun/DemoNotice";
-import { isBackendConnected } from "@/lib/backend/status";
 import { MATCH_REVEAL, NO_MATCH_REASON, productPrice } from "@/lib/pricing";
 
 /**
@@ -48,15 +46,13 @@ export function CrushMatcher() {
       ) : (
         <button
           onClick={() => void signIn()}
-          disabled={signingIn || !isBackendConnected}
+          disabled={signingIn}
           className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl border border-glass-border bg-background/60 py-3 text-sm font-semibold tap active:tap-active disabled:opacity-60"
         >
           <Lock className="h-4 w-4 shrink-0 text-cyan" />
           {signingIn ? "Opening sign-in…" : "Sign in to seal a private pick"}
         </button>
       )}
-
-      <DemoNotice className="mt-3">Demo: crush picks need sign-in, which isn’t connected yet.</DemoNotice>
 
       <button
         onClick={() =>

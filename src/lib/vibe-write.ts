@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { Database } from "@/lib/backend/database.types";
+import type { Database } from "@/integrations/supabase/types";
 /** Insert-only follows do not need UPDATE permission; duplicate follows are already successful. */
 export async function writeVibe(client: Pick<SupabaseClient<Database>, "from">, followerId: string, followingId: string, next: boolean) {
   if (!followerId || !followingId || followerId === followingId) throw new Error("invalid_connection");

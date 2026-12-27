@@ -26,7 +26,6 @@ import { attachLocalCachePersistence } from "@/lib/local-cache";
 import { AppFooter } from "@/components/vyzun/AppFooter";
 import { SupportHost } from "@/components/vyzun/SupportHost";
 import { MfaGate } from "@/components/vyzun/MfaGate";
-import { DemoNotice } from "@/components/vyzun/DemoNotice";
 
 function NotFoundComponent() {
   return (
@@ -190,10 +189,6 @@ function VyzunShell({ children }: { children: ReactNode }) {
 
   return (
     <div className="vyzun-app min-h-dvh">
-      {/* Full-height screens (Reels, Messages) keep their layout; they ask for sign-in themselves. */}
-      {pathname !== "/reels" && pathname !== "/messages" && (
-        <DemoNotice className="mx-4 mt-2">Demo: accounts and online saving aren’t connected yet.</DemoNotice>
-      )}
       {children}
       <BottomNav />
       <LiveNotifications uid={session?.user.id} />
