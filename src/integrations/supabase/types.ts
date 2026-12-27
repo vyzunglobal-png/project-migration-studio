@@ -584,6 +584,7 @@ export type Database = {
           chat_id: string
           created_at: string
           deleted_at: string | null
+          expires_at: string | null
           id: string
           media_url: string | null
           reaction: Database["public"]["Enums"]["reaction_key"] | null
@@ -598,6 +599,7 @@ export type Database = {
           chat_id: string
           created_at?: string
           deleted_at?: string | null
+          expires_at?: string | null
           id?: string
           media_url?: string | null
           reaction?: Database["public"]["Enums"]["reaction_key"] | null
@@ -611,6 +613,7 @@ export type Database = {
           chat_id?: string
           created_at?: string
           deleted_at?: string | null
+          expires_at?: string | null
           id?: string
           media_url?: string | null
           reaction?: Database["public"]["Enums"]["reaction_key"] | null
@@ -667,6 +670,7 @@ export type Database = {
           archived: boolean
           chat_id: string
           cleared_at: string | null
+          hidden: boolean
           muted: boolean
           pinned_at: string | null
           updated_at: string
@@ -677,6 +681,7 @@ export type Database = {
           archived?: boolean
           chat_id: string
           cleared_at?: string | null
+          hidden?: boolean
           muted?: boolean
           pinned_at?: string | null
           updated_at?: string
@@ -686,6 +691,7 @@ export type Database = {
           archived?: boolean
           chat_id?: string
           cleared_at?: string | null
+          hidden?: boolean
           muted?: boolean
           pinned_at?: string | null
           updated_at?: string
@@ -705,6 +711,7 @@ export type Database = {
         Row: {
           created_at: string
           created_by: string
+          disappear_seconds: number | null
           id: string
           kind: string
           last_message_at: string | null
@@ -713,6 +720,7 @@ export type Database = {
         Insert: {
           created_at?: string
           created_by: string
+          disappear_seconds?: number | null
           id?: string
           kind?: string
           last_message_at?: string | null
@@ -720,6 +728,7 @@ export type Database = {
         Update: {
           created_at?: string
           created_by?: string
+          disappear_seconds?: number | null
           id?: string
           kind?: string
           last_message_at?: string | null
@@ -2347,6 +2356,7 @@ export type Database = {
           media_path: string | null
           moderation_state: string
           public_author_id: string | null
+          show_on_profile: boolean
           video_url: string | null
         }
         ComputedFields: never
@@ -2361,6 +2371,7 @@ export type Database = {
           media_path?: string | null
           moderation_state?: string
           public_author_id?: never
+          show_on_profile?: boolean
           video_url?: string | null
         }
         Update: {
@@ -2374,6 +2385,7 @@ export type Database = {
           media_path?: string | null
           moderation_state?: string
           public_author_id?: never
+          show_on_profile?: boolean
           video_url?: string | null
         }
         Relationships: []
@@ -2467,6 +2479,7 @@ export type Database = {
           created_at: string
           id: string
           image_url: string
+          is_anonymous: boolean
           media_bucket: string
           media_path: string
           video_url: string

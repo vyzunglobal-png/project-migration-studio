@@ -8,6 +8,13 @@
       "when": 1798372423705,
       "tag": "0000_vyzun_existing_schema",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1798372602317,
+      "tag": "0001_polish_profile_posts_chat_controls",
+      "breakpoints": true
     }
   ]
 }

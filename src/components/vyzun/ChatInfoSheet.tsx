@@ -2,11 +2,13 @@ import { Link } from "@tanstack/react-router";
 import { Ban, BellOff, Bell, EyeOff, Flag, Images, Palette, Search, ShieldCheck, Timer, User, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { ChatAvatar } from "./ChatAvatar";
-import { CHAT_TINTS, VANISH_OPTIONS, type ChatLook } from "@/lib/chat-look";
+import { CHAT_TINTS, VANISH_OPTIONS, type ChatLook, type Vanish } from "@/lib/chat-look";
+import type { MediaAttachment } from "@/lib/chat-attachments";
+import { ChatMediaCard } from "./ChatMediaCard";
 import { cn } from "@/lib/utils";
 
 export type ChatPerson = { id: string; username: string; display_name: string | null; avatar_url: string | null };
-export type SharedItem = { id: string; label: string; detail: string; reelId?: string | undefined };
+export type SharedItem = { id: string; label: string; detail: string; reelId?: string | undefined; media?: MediaAttachment | undefined };
 
 function Row({ icon, label, hint, children, onClick }: { icon: ReactNode; label: string; hint?: string | undefined; children?: ReactNode; onClick?: (() => void) | undefined }) {
   const head = <><span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-border text-cyan">{icon}</span><span className="min-w-0 flex-1"><span className="block truncate text-sm font-semibold">{label}</span>{hint && <span className="block text-[11px] leading-snug text-muted-foreground">{hint}</span>}</span></>;
@@ -18,14 +20,17 @@ function Row({ icon, label, hint, children, onClick }: { icon: ReactNode; label:
 const chip = "h-8 rounded-full border border-border px-3 text-xs font-semibold";
 
 /** Chat Info: opened by tapping the name in a chat. Profile, Search, Mute, Customize, Disappearing messages, Privacy & safety, Shared media. */
-export function ChatInfoSheet({ person, onClose, muted, onMute, look, onLook, shared, onSearch, restricted, blocked, onRestrict, onBlock, onReport }: {
+export function ChatInfoSheet({ person, onClose, muted, onMute, look, onLook, shared, onSearch, disappear, onDisappear, restricted, blocked, onRestrict, onBlock, onReport }: {
   person: ChatPerson | null; onClose: () => void;
   muted: boolean; onMute: () => void;
   look: ChatLook; onLook: (patch: Partial<ChatLook>) => void;
   shared: SharedItem[]; onSearch: () => void;
+  disappear: Vanish; onDisappear: (value: Vanish) => void;
   restricted: boolean; blocked: boolean; onRestrict: () => void; onBlock: () => void; onReport: () => void;
 }) {
   if (!person) return null;
+  const grid = shared.filter(item => item.media && item.media.kind !== "audio");
+  const list = shared.filter(item => !item.media || item.media.kind === "audio");
   const name = person.display_name || person.username;
   return (
     <div role="dialog" aria-modal="true" aria-label="Chat info" className="vz-dark-scope fixed inset-0 z-[60] flex items-end justify-center bg-black/60" onClick={onClose}>
@@ -45,8 +50,8 @@ export function ChatInfoSheet({ person, onClose, muted, onMute, look, onLook, sh
           <Row icon={<Palette className="h-4 w-4" />} label="Customize" hint="Colour of your message bubbles in this chat">
             <div className="flex flex-wrap gap-2" role="group" aria-label="Bubble colour">{CHAT_TINTS.map(tint => <button key={tint.key} type="button" aria-pressed={look.tint === tint.key} onClick={() => onLook({ tint: tint.key })} className={cn(chip, look.tint === tint.key && "bg-gradient-vyzun border-transparent text-primary-foreground")}>{tint.label}</button>)}</div>
           </Row>
-          <Row icon={<Timer className="h-4 w-4" />} label="Disappearing messages" hint="Hides older messages on your side of this chat, on this device">
-            <div className="flex flex-wrap gap-2" role="group" aria-label="Disappearing messages">{VANISH_OPTIONS.map(option => <button key={option.key} type="button" aria-pressed={look.vanish === option.key} onClick={() => onLook({ vanish: option.key })} className={cn(chip, look.vanish === option.key && "bg-gradient-vyzun border-transparent text-primary-foreground")}>{option.label}</button>)}</div>
+          <Row icon={<Timer className="h-4 w-4" />} label="Disappearing messages" hint="New messages disappear for both of you after this time">
+            <div className="flex flex-wrap gap-2" role="group" aria-label="Disappearing messages">{VANISH_OPTIONS.map(option => <button key={option.key} type="button" aria-pressed={disappear === option.key} onClick={() => onDisappear(option.key)} className={cn(chip, disappear === option.key && "bg-gradient-vyzun border-transparent text-primary-foreground")}>{option.label}</button>)}</div>
           </Row>
           <Row icon={<ShieldCheck className="h-4 w-4" />} label="Privacy & safety" hint="They are never told about any of these">
             <div className="grid grid-cols-3 gap-2">
@@ -55,8 +60,11 @@ export function ChatInfoSheet({ person, onClose, muted, onMute, look, onLook, sh
               <button type="button" onClick={onReport} className={cn(chip, "flex items-center justify-center gap-1.5")}><Flag className="h-3.5 w-3.5" />Report</button>
             </div>
           </Row>
-          <Row icon={<Images className="h-4 w-4" />} label="Shared media" hint={shared.length ? `${shared.length} shared in this chat` : "Reels and Aura Cards shared here will show up in this list"}>
-            {shared.length > 0 && <ul className="grid gap-1.5">{shared.map(item => <li key={item.id}>{item.reelId
+          <Row icon={<Images className="h-4 w-4" />} label="Shared media" hint={shared.length ? `${shared.length} shared in this chat` : "Photos, videos, Reels and Aura Cards shared here show up here"}>
+            {grid.length > 0 && <ul className="mb-2 grid grid-cols-3 gap-1.5" aria-label="Shared photos and videos">{grid.map(item => item.media && <li key={item.id}><ChatMediaCard media={item.media} thumb /></li>)}</ul>}
+            {list.length > 0 && <ul className="grid gap-1.5">{list.map(item => <li key={item.id}>{item.media
+              ? <ChatMediaCard media={item.media} />
+              : item.reelId
               ? <Link to="/reels" search={{ reel: item.reelId }} className="flex items-center justify-between gap-3 rounded-xl border border-border px-3 py-2 text-sm"><span className="min-w-0 truncate font-semibold">{item.label}</span><span className="shrink-0 text-[11px] text-muted-foreground">{item.detail}</span></Link>
               : <span className="flex items-center justify-between gap-3 rounded-xl border border-border px-3 py-2 text-sm"><span className="min-w-0 truncate font-semibold">{item.label}</span><span className="shrink-0 text-[11px] text-muted-foreground">{item.detail}</span></span>}</li>)}</ul>}
           </Row>

@@ -5,9 +5,13 @@ import { Archive, Ban, Bell, BellOff, EyeOff, Flag, MoreHorizontal, Pin, ArrowLe
 import { toast } from "sonner";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { ChatInfoSheet, type SharedItem } from "./ChatInfoSheet";
+import { BattleDialog, CallSheet, GiftDialog, type CallKind } from "./ChatExtras";
+import { ChatMediaCard } from "./ChatMediaCard";
+import { uploadChatMedia } from "@/lib/chat-media";
+import { SURPRISE_PACK, productPrice } from "@/lib/pricing";
 import { UserSafetyDialogs, type ReportTarget } from "./UserSafetyDialogs";
 import { auraMatchBanner } from "@/lib/aura-match";
-import { DEFAULT_LOOK, readChatLooks, withinVanishWindow, writeChatLooks, type ChatLook } from "@/lib/chat-look";
+import { DEFAULT_LOOK, VANISH_OPTIONS, readChatLooks, writeChatLooks, type ChatLook, type Vanish } from "@/lib/chat-look";
 import { Logo } from "./Logo";
 import { ChatAvatar } from "@/components/vyzun/ChatAvatar";
 import { Button } from "@/components/ui/button";
@@ -46,9 +50,9 @@ type Task = typeof TASKS[number]["key"];
 
 const ICEBREAKERS = GUIDE_STARTERS;
 
-type ChatRow = { id: string; kind: string; last_message_at: string | null };
-type ChatMsg = { id: string; body: string | null; attachment?: unknown; sender_id: string; created_at: string; reply_to?: string | null; status?: "sending" | "failed" | undefined };
-type ChatPref = { chat_id: string; muted: boolean; pinned_at: string | null; archived: boolean; cleared_at: string | null };
+type ChatRow = { id: string; kind: string; last_message_at: string | null; disappear_seconds: number | null };
+type ChatMsg = { id: string; body: string | null; attachment?: unknown; sender_id: string; created_at: string; reply_to?: string | null; expires_at?: string | null; status?: "sending" | "failed" | undefined };
+type ChatPref = { chat_id: string; muted: boolean; pinned_at: string | null; archived: boolean; cleared_at: string | null; hidden: boolean };
 type PeopleMap = Record<string, { id: string; username: string; display_name: string | null; avatar_url: string | null }>;
 
 function ago(ts: string | null) {
@@ -78,7 +82,6 @@ export function MessagesView({ startWith }: { startWith?: string } = {}) {
   const navigate = useNavigate();
   const cache = useQueryClient();
   const [active, setActive] = useState<string | null>(null);
-  const bottom = useRef<HTMLDivElement>(null);
   const [task, setTask] = useState<Task>("guide");
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
@@ -90,12 +93,14 @@ export function MessagesView({ startWith }: { startWith?: string } = {}) {
   const [menuFor, setMenuFor] = useState<ChatMsg | null>(null);
   const [replyTo, setReplyTo] = useState<ChatMsg | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
-  const lastCardTap = useRef<{ id: string; at: number } | null>(null);
+  const [call, setCall] = useState<CallKind | null>(null);
+  const [gift, setGift] = useState(false);
+  const scroller = useRef<HTMLDivElement>(null);
   const threads = useQuery({
     queryKey: ["direct-chats", session?.user.id], enabled: !!session, retry: 1, staleTime: 15_000,
     queryFn: async () => {
       const uid = session?.user.id ?? "";
-      const { data: chatRows, error } = await supabase.from("chats").select("id,kind,last_message_at").order("last_message_at", { ascending: false }).limit(30);
+      const { data: chatRows, error } = await supabase.from("chats").select("id,kind,last_message_at,disappear_seconds").order("last_message_at", { ascending: false }).limit(30);
       if (error) throw error;
       const chats: ChatRow[] = chatRows ?? [];
       const ids = chats.map(chat => chat.id);
@@ -123,7 +128,7 @@ export function MessagesView({ startWith }: { startWith?: string } = {}) {
   });
   const prefsKey = ["chat-prefs", session?.user.id] as const;
   const prefs = useQuery({ queryKey: prefsKey, enabled: !!session, staleTime: 60_000, queryFn: async () => {
-    const { data, error } = await supabase.from("chat_preferences").select("chat_id,muted,pinned_at,archived,cleared_at");
+    const { data, error } = await supabase.from("chat_preferences").select("chat_id,muted,pinned_at,archived,cleared_at,hidden");
     if (error) throw error;
     return Object.fromEntries((data ?? []).map(p => [p.chat_id, p])) as Record<string, ChatPref>;
   } });
@@ -135,7 +140,7 @@ export function MessagesView({ startWith }: { startWith?: string } = {}) {
     const uid = session?.user.id;
     if (!uid) return;
     const before = cache.getQueryData<Record<string, ChatPref>>(prefsKey);
-    const current = before?.[chatId] ?? { chat_id: chatId, muted: false, pinned_at: null, archived: false, cleared_at: null };
+    const current = before?.[chatId] ?? { chat_id: chatId, muted: false, pinned_at: null, archived: false, cleared_at: null, hidden: false };
     cache.setQueryData<Record<string, ChatPref>>(prefsKey, prev => ({ ...prev, [chatId]: { ...current, ...patch } }));
     const { error } = await supabase.from("chat_preferences").upsert({ user_id: uid, ...current, ...patch, chat_id: chatId }, { onConflict: "user_id,chat_id" });
     if (error) { cache.setQueryData(prefsKey, before); setNotice("That change couldn't be saved. Try again."); }
@@ -145,9 +150,9 @@ export function MessagesView({ startWith }: { startWith?: string } = {}) {
   }
   function endPress() { if (press.current) window.clearTimeout(press.current.timer); }
   const chatKey = (chatId: string | null) => ["direct-chat", session?.user.id, chatId] as const;
-  const messages = useQuery({ queryKey: chatKey(active), enabled: !!session && !!active && active !== "ai", retry: 1, staleTime: Infinity,
+  const messages = useQuery({ queryKey: chatKey(active), enabled: !!session && !!active && active !== "ai" && prefs.isSuccess, retry: 1, staleTime: Infinity,
     queryFn: async (): Promise<ChatMsg[]> => {
-      const { data, error } = await supabase.from("chat_messages").select("id,body,sender_id,created_at,reply_to,attachment").eq("chat_id", active ?? "").is("deleted_at", null).gt("created_at", prefs.data?.[active ?? ""]?.cleared_at ?? "1970-01-01").order("created_at", { ascending: false }).limit(50);
+      const { data, error } = await supabase.from("chat_messages").select("id,body,sender_id,created_at,reply_to,attachment,expires_at").eq("chat_id", active ?? "").is("deleted_at", null).gt("created_at", prefs.data?.[active ?? ""]?.cleared_at ?? "1970-01-01").order("created_at", { ascending: false }).limit(50);
       if (error) throw error;
       return (data ?? []).reverse();
     },
@@ -177,7 +182,7 @@ export function MessagesView({ startWith }: { startWith?: string } = {}) {
         cache.setQueryData<ChatMsg[]>(["direct-chat", uid, row.chat_id], (prev) => {
           if (!prev) return prev;
           if (prev.some(m => m.id === row.id)) return prev.map(m => (m.id === row.id ? { ...m, status: undefined } : m));
-          return [...prev, { id: row.id, body: row.body, attachment: row.attachment ?? null, sender_id: row.sender_id, created_at: row.created_at, reply_to: row.reply_to ?? null }];
+          return [...prev, { id: row.id, body: row.body, attachment: row.attachment ?? null, sender_id: row.sender_id, created_at: row.created_at, reply_to: row.reply_to ?? null, expires_at: row.expires_at ?? null }];
         });
         void cache.invalidateQueries({ queryKey: ["direct-chats", uid] });
       })
@@ -199,7 +204,8 @@ export function MessagesView({ startWith }: { startWith?: string } = {}) {
     void supabase.rpc("mark_chat_read", { _chat_id: active }).then(() => cache.invalidateQueries({ queryKey: ["direct-chats", session.user.id] }));
   }, [session, active, lastId, cache]);
 
-  useEffect(() => { bottom.current?.scrollIntoView({ block: "end" }); }, [lastId, answers.length, active]);
+  // Only the message list scrolls; keep the newest message in view.
+  useEffect(() => { const el = scroller.current; if (el) el.scrollTop = el.scrollHeight; }, [lastId, answers, active]);
 
   /** Optimistic send: shows instantly, confirms on save, marks failed on error. */
   async function sendChat(text: string): Promise<boolean> {
@@ -216,6 +222,25 @@ export function MessagesView({ startWith }: { startWith?: string } = {}) {
     setNotice(error ? (safetyErrorMessage(error) ?? "Message not sent. Check your connection and tap retry.") : null);
     if (!error) void cache.invalidateQueries({ queryKey: ["direct-chats", uid] });
     return !error;
+  }
+
+  /** Sends a structured card (photo, video, voice note or Aura challenge) into the open chat. */
+  async function sendAttachment(attachment: Record<string, unknown>): Promise<boolean> {
+    const uid = session?.user.id;
+    if (!uid || !active || active === "ai") return false;
+    const chatId = active;
+    const id = crypto.randomUUID();
+    const { error } = await supabase.from("chat_messages").insert({ id, chat_id: chatId, sender_id: uid, body: null, attachment: attachment as never });
+    if (error) { setNotice(safetyErrorMessage(error) ?? "That couldn't be sent. Try again."); return false; }
+    cache.setQueryData<ChatMsg[]>(chatKey(chatId), prev => prev?.some(m => m.id === id) ? prev : [...(prev ?? []), { id, body: null, attachment, sender_id: uid, created_at: new Date().toISOString() }]);
+    void cache.invalidateQueries({ queryKey: ["direct-chats", uid] });
+    return true;
+  }
+  async function sendMedia(file: File): Promise<boolean> {
+    const uid = session?.user.id;
+    if (!uid || !active || active === "ai") return false;
+    try { return await sendAttachment(await uploadChatMedia(active, uid, file)); }
+    catch (error) { console.error("[chat] file upload failed", error); return false; }
   }
 
   async function retry(message: ChatMsg) {
@@ -241,19 +266,15 @@ export function MessagesView({ startWith }: { startWith?: string } = {}) {
     if (navigator.share) { try { await navigator.share({ text }); return; } catch (e) { if (e instanceof DOMException && e.name === "AbortError") return; } }
     await copyText(text);
   }
-  /** Removes the conversation from my list only (others keep theirs, and a new message brings it back); optionally unsends my messages first. */
-  async function deleteChat(chatId: string, clearMine: boolean) {
-    const uid = session?.user.id;
-    if (!uid) return;
+  /** Both options only change my side: clearing empties the thread, deleting also removes it from my list until a new message. */
+  async function deleteChat(chatId: string, entire: boolean) {
+    if (!session) return;
     setConfirmDelete(null);
-    if (clearMine) {
-      const { error } = await supabase.from("chat_messages").delete().eq("chat_id", chatId).eq("sender_id", uid);
-      if (error) { toast.error("Your messages could not be cleared. The chat was kept."); return; }
-    }
-    await setPref(chatId, { cleared_at: new Date().toISOString(), pinned_at: null, archived: false });
-    cache.removeQueries({ queryKey: chatKey(chatId) });
-    if (active === chatId) setActive(null);
-    toast.success("Chat deleted.");
+    const at = new Date().toISOString();
+    cache.setQueryData<ChatMsg[]>(chatKey(chatId), []);
+    if (entire && active === chatId) { setActive(null); setInfoOpen(false); }
+    await setPref(chatId, entire ? { cleared_at: at, hidden: true, pinned_at: null, archived: false } : { cleared_at: at, hidden: false });
+    toast.success(entire ? "Chat deleted." : "Messages cleared.");
   }
   function onCardTap(chatId: string) {
     if (press.current?.fired) { press.current = null; return; }
@@ -276,7 +297,7 @@ export function MessagesView({ startWith }: { startWith?: string } = {}) {
       if (id && restrictions.data?.restrict.has(id)) return false;
       const pref = p[chat.id];
       // A deleted chat stays gone until someone sends a new message.
-      if (pref?.cleared_at && (!chat.last_message_at || chat.last_message_at <= pref.cleared_at)) return false;
+      if (pref?.hidden && pref.cleared_at && (!chat.last_message_at || Date.parse(chat.last_message_at) <= Date.parse(pref.cleared_at))) return false;
       return !!pref?.archived === showArchived;
     }).sort((a, b) => (p[b.id]?.pinned_at ?? "").localeCompare(p[a.id]?.pinned_at ?? ""));
     if (!query) return chats;
@@ -353,20 +374,36 @@ export function MessagesView({ startWith }: { startWith?: string } = {}) {
   // Direct chats already show who the person is, and no verified match score exists for them: the banner renders nothing.
   const matchBanner = auraMatchBanner({ official: active === "ai", anonymous: false, unmasked: true, score: null });
   const shownMessages = useMemo(() => {
-    const kept = withinVanishWindow(messages.data ?? [], activeLook.vanish, Date.now());
+    const now = Date.now();
+    const kept = (messages.data ?? []).filter(message => !message.expires_at || Date.parse(message.expires_at) > now);
     const term = threadSearch?.trim().toLowerCase();
     return term ? kept.filter(message => chatMessageText(message).toLowerCase().includes(term)) : kept;
-  }, [messages.data, activeLook.vanish, threadSearch]);
-  const shared: SharedItem[] = useMemo(() => (messages.data ?? []).flatMap(message => {
+  }, [messages.data, threadSearch]);
+  const shared: SharedItem[] = useMemo(() => shownMessages.flatMap((message): SharedItem[] => {
     const attachment = parseAttachment(message.attachment);
     if (attachment?.type === "reel") return [{ id: message.id, label: attachment.caption || `Reel by @${attachment.creator_username}`, detail: "Reel", reelId: attachment.reel_id }];
     if (attachment?.type === "aura") return [{ id: message.id, label: attachment.title, detail: `${attachment.score}% Aura` }];
+    if (attachment?.type === "media") return [{ id: message.id, label: attachment.kind, detail: "", media: attachment }];
     return [];
-  }), [messages.data]);
+  }), [shownMessages]);
   function setLook(patch: Partial<ChatLook>) {
     const uid = session?.user.id;
     if (!uid || !active) return;
     setLooks(prev => { const next = { ...prev, [active]: { ...(prev[active] ?? DEFAULT_LOOK), ...patch } }; writeChatLooks(uid, next); return next; });
+  }
+  const activeSeconds = threads.data?.chats.find(chat => chat.id === active)?.disappear_seconds ?? null;
+  const disappear: Vanish = VANISH_OPTIONS.find(option => option.ms / 1000 === (activeSeconds ?? 0))?.key ?? "off";
+  /** Shared by both people: new messages expire after the chosen time. */
+  async function setDisappear(value: Vanish) {
+    if (!session || !active || active === "ai") return;
+    const chatId = active;
+    const seconds = (VANISH_OPTIONS.find(option => option.key === value)?.ms ?? 0) / 1000 || null;
+    const key = ["direct-chats", session.user.id];
+    const before = cache.getQueryData(key);
+    cache.setQueryData<typeof threads.data>(key, data => data ? { ...data, chats: data.chats.map(chat => chat.id === chatId ? { ...chat, disappear_seconds: seconds } : chat) } : data);
+    const { error } = await supabase.from("chats").update({ disappear_seconds: seconds }).eq("id", chatId);
+    if (error) { cache.setQueryData(key, before); toast.error("That couldn't be saved. Try again."); return; }
+    toast.success(seconds ? `New messages disappear after ${value === "24h" ? "24 hours" : "7 days"}.` : "Disappearing messages are off.");
   }
   async function toggleMute() {
     if (!active) return;
@@ -389,7 +426,7 @@ export function MessagesView({ startWith }: { startWith?: string } = {}) {
     if (error) toast.error(error); else toast.success(`${handle} is unblocked.`);
   }
 
-  return <section className={cn("space-y-4", active && "vz-chat-thread")}>
+  return <section className={active ? "vz-chat-thread fixed inset-x-0 top-0 z-40 mx-auto flex h-dvh max-w-lg flex-col overflow-hidden" : "space-y-4"}>
     {!active ? <>
       <button onClick={() => openAI()} className="glass-card relative w-full p-4 text-left tap active:tap-active">
         <span aria-hidden className="bg-gradient-secret absolute right-3 top-3 rounded-full px-2 py-0.5 text-[10px] font-bold tracking-wider text-primary-foreground">PINNED ›</span>
@@ -423,20 +460,21 @@ export function MessagesView({ startWith }: { startWith?: string } = {}) {
         </Button>;
       })}
     </> : <>
-      <div className="vz-sticky-head grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2">
+      <header className="app-chrome shrink-0 px-2 pt-[max(0.25rem,env(safe-area-inset-top))]">
+      <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2 py-1">
         <Button variant="ghost" size="icon" aria-label="Back to all chats" onClick={() => { setActive(null); setNotice(null); setThreadSearch(null); setInfoOpen(false); }}><ArrowLeft className="h-5 w-5" /></Button>
         {active === "ai"
           ? <h2 className="flex min-w-0 items-center gap-2"><Logo className="h-9 w-9 shrink-0 rounded-[24%] object-cover" /><span className="min-w-0"><span className="block truncate text-sm font-semibold">VYZUN AI</span><span className="block truncate text-[11px] text-muted-foreground">Verified Vibe Guide</span></span></h2>
-          : <button type="button" disabled={!person} onClick={() => setInfoOpen(true)} aria-label={person ? `Chat info for ${person.display_name || person.username}` : "Chat info"} className="flex min-w-0 items-center gap-2 text-left active:opacity-80">
+          : <button type="button" disabled={!person} onClick={() => setInfoOpen(true)} aria-label={person ? `Chat info for ${person.display_name || person.username}` : "Chat info"} className="flex min-w-0 items-center gap-2 text-left">
               <ChatAvatar username={person?.username} avatarUrl={person?.avatar_url} className="h-9 w-9 text-sm" />
-              <span className="min-w-0"><span className="block truncate text-sm font-semibold">{person ? person.display_name || person.username : "Private chat"}</span>{person && <span className="block truncate text-[11px] text-muted-foreground">@{person.username}</span>}</span>
+              <span className="min-w-0"><span className="block truncate text-sm font-semibold">{person ? person.display_name || person.username : "Private chat"}</span>{person && <span className="block truncate text-[11px] text-muted-foreground">@{person.username}{disappear !== "off" ? " · disappearing on" : ""}</span>}</span>
             </button>}
         {active === "ai" ? <span className="w-9" aria-hidden /> : (
-          <DropdownMenu>
+          <DropdownMenu modal={false}>
             <DropdownMenuTrigger asChild><Button variant="ghost" size="icon" aria-label="More options"><MoreHorizontal className="h-5 w-5" /></Button></DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-56">
-              <DropdownMenuItem onSelect={() => toast("Audio calls aren't switched on yet. No call was placed.")}><Phone />Audio call</DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => toast("Video calls aren't switched on yet. No call was placed.")}><Video />Video call</DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => setCall("audio")}><Phone />Audio call</DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => setCall("video")}><Video />Video call</DropdownMenuItem>
               <DropdownMenuItem onSelect={() => void toggleMute()}>{activePref?.muted ? <Bell /> : <BellOff />}{activePref?.muted ? "Unmute" : "Mute"}</DropdownMenuItem>
               <DropdownMenuItem onSelect={() => setInfoOpen(true)}><ShieldCheck />Privacy & safety</DropdownMenuItem>
               <DropdownMenuSeparator />
@@ -448,13 +486,18 @@ export function MessagesView({ startWith }: { startWith?: string } = {}) {
           </DropdownMenu>
         )}
       </div>
-      {active !== "ai" && threadSearch !== null && <label className="neon-search flex items-center gap-2 px-4"><Search className="h-4 w-4 shrink-0 text-muted-foreground" /><input autoFocus value={threadSearch} onChange={event => setThreadSearch(event.target.value)} placeholder="Search in this chat" aria-label="Search in this chat" maxLength={60} className="w-full min-w-0 bg-transparent py-2 text-sm outline-hidden placeholder:text-muted-foreground" /><button type="button" aria-label="Close search" onClick={() => setThreadSearch(null)} className="grid h-7 w-7 shrink-0 place-items-center text-muted-foreground"><X className="h-4 w-4" /></button></label>}
+      {active !== "ai" && threadSearch !== null && <label className="neon-search mb-2 flex items-center gap-2 px-4"><Search className="h-4 w-4 shrink-0 text-muted-foreground" /><input autoFocus value={threadSearch} onChange={event => setThreadSearch(event.target.value)} placeholder="Search in this chat" aria-label="Search in this chat" maxLength={60} className="w-full min-w-0 bg-transparent py-2 text-sm outline-hidden placeholder:text-muted-foreground" /><button type="button" aria-label="Close search" onClick={() => setThreadSearch(null)} className="grid h-7 w-7 shrink-0 place-items-center text-muted-foreground"><X className="h-4 w-4" /></button></label>}
+      </header>
       {active === "ai" ? <>
+        <div ref={scroller} data-testid="chat-scroll" className="min-h-0 flex-1 space-y-4 overflow-y-auto overscroll-contain px-4 py-3">
         <div className="chat-ambience rounded-lg border border-magenta/30 p-4"><p className="text-sm leading-relaxed">Hey, I’m VYZUN AI ✨ your Verified Vibe Guide. Ask me anything — or say “take me to the map”, “open reels” or “go to my profile” and I’ll take you there.</p><div className="mt-3 flex flex-wrap gap-2">{ICEBREAKERS.map(prompt => <Button key={prompt} size="sm" variant="outline" className="h-auto whitespace-normal rounded-full text-left text-xs" onClick={() => openAI(prompt)}>{prompt}</Button>)}</div><GuideActions actions={["map", "scan", "halo"]} onHalo={() => setPaid(VIP_HALO)} /></div>
         <div className="flex flex-wrap gap-2" role="group" aria-label="AI task">{TASKS.map(t => <Button key={t.key} size="sm" variant={task === t.key ? "default" : "outline"} onClick={() => setTask(t.key)}>{t.label}</Button>)}</div>
-        <div className="min-h-40 space-y-4" aria-live="polite">{answers.map((answer, i) => <div key={i} className="space-y-2"><p className="vz-bubble-out ml-auto w-fit max-w-[85%] rounded-2xl rounded-br-md px-4 py-2.5 text-sm">{answer.prompt}</p><div className="w-fit max-w-[90%] rounded-2xl rounded-bl-md border border-glass-border px-4 py-3">{answer.text ? <p className="whitespace-pre-wrap text-sm leading-relaxed">{answer.text}</p> : <span role="status" aria-label="VYZUN AI is typing" className="vz-typing inline-flex py-1"><span /><span /><span /></span>}{answer.actions && <GuideActions actions={answer.actions} onHalo={() => setPaid(VIP_HALO)} />}{answer.nav && <Button size="sm" variant="aiCta" className="mt-3" onClick={() => goTo(answer.nav!)}>Open {NAV_DESTINATIONS[answer.nav].label}</Button>}</div></div>)}<div ref={bottom} /></div>
-        <form onSubmit={e => { e.preventDefault(); void send(); }} className="flex items-end gap-2"><textarea value={draft} onChange={e => setDraft(e.target.value)} maxLength={2000} rows={2} aria-label="Message VYZUN AI" placeholder={task === "guide" ? "Ask anything — or say “open reels”…" : "What are you creating?"} className="min-w-0 flex-1 resize-none rounded-xl border border-glass-border bg-background px-3 py-2 text-sm" /><Button type="submit" aria-label="Send to VYZUN AI" disabled={busy || !draft.trim()} className="bg-gradient-brand h-11 w-11 shrink-0 rounded-full p-0"><Send className="h-4 w-4" /></Button></form>
+        <div className="min-h-40 space-y-4" aria-live="polite">{answers.map((answer, i) => <div key={i} className="space-y-2"><p className="vz-bubble-out ml-auto w-fit max-w-[85%] rounded-2xl rounded-br-md px-4 py-2.5 text-sm">{answer.prompt}</p><div className="w-fit max-w-[90%] rounded-2xl rounded-bl-md border border-glass-border px-4 py-3">{answer.text ? <p className="whitespace-pre-wrap text-sm leading-relaxed">{answer.text}</p> : <span role="status" aria-label="VYZUN AI is typing" className="vz-typing inline-flex py-1"><span /><span /><span /></span>}{answer.actions && <GuideActions actions={answer.actions} onHalo={() => setPaid(VIP_HALO)} />}{answer.nav && <Button size="sm" variant="aiCta" className="mt-3" onClick={() => goTo(answer.nav!)}>Open {NAV_DESTINATIONS[answer.nav].label}</Button>}</div></div>)}</div>
+        {notice && <p role="status" className="text-sm text-muted-foreground">{notice}</p>}
+        </div>
+        <form onSubmit={e => { e.preventDefault(); void send(); }} className="flex shrink-0 items-end gap-2 px-4 py-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]"><textarea value={draft} onChange={e => setDraft(e.target.value)} maxLength={2000} rows={2} onKeyDown={e => { if (e.key === "Enter" && !e.shiftKey && window.matchMedia("(pointer: fine)").matches) { e.preventDefault(); void send(); } }} aria-label="Message VYZUN AI" placeholder={task === "guide" ? "Ask anything — or say “open reels”…" : "What are you creating?"} className="min-w-0 flex-1 resize-none rounded-xl border border-glass-border bg-background px-3 py-2 text-sm" /><Button type="submit" aria-label="Send to VYZUN AI" onPointerDown={e => e.preventDefault()} disabled={busy || !draft.trim()} className="bg-gradient-brand h-11 w-11 shrink-0 rounded-full p-0"><Send className="h-4 w-4" /></Button></form>
       </> : <>
+        <div ref={scroller} data-testid="chat-scroll" className="min-h-0 flex-1 space-y-2 overflow-y-auto overflow-x-hidden overscroll-contain px-3 py-3">
         {matchBanner && <div className="vz-mini-capsule flex h-8 items-center gap-2 rounded-full pl-3 pr-1 text-[11px]">
           <span className="min-w-0 flex-1 truncate font-semibold text-cyan">✨ Aura Match · {matchBanner.score}%</span>
           <button type="button" onClick={() => setPaid({ title: "Instant Identity Unmask", price: "$4.99", description: "Identity is revealed only with both participants’ consent and a verified mutual match." })} className="bg-gradient-brand h-6 shrink-0 rounded-full px-2.5 font-bold text-primary-foreground active:scale-95">$4.99 Unmask</button>
@@ -464,23 +507,31 @@ export function MessagesView({ startWith }: { startWith?: string } = {}) {
         {messages.isSuccess && shownMessages.length === 0 && <p className="py-4 text-center text-sm text-muted-foreground">{threadSearch?.trim() ? "No messages match that search." : messages.data.length ? "Older messages are hidden by Disappearing messages." : "Say hi 👋 Messages arrive live."}</p>}
         <div className={cn("space-y-2", `vz-tint-${activeLook.tint}`)} aria-live="polite">{shownMessages.map(message => {
           const mine = message.sender_id === session?.user.id;
-          return <div key={message.id} className={cn("flex max-w-[90%] flex-col", mine && "ml-auto items-end")}>
-            {!parseAttachment(message.attachment) && <MessageActionTrigger onActions={() => setMenuFor(message)} className={cn("vz-msg-bubble block whitespace-pre-wrap rounded-2xl border border-glass-border px-4 py-2.5 text-left text-sm", mine && "vz-bubble-out rounded-br-md", message.status === "sending" && "opacity-70")}>
-              {message.reply_to && (() => { const q = messages.data?.find(m => m.id === message.reply_to); return <span className="mb-1 block truncate border-l-2 border-magenta pl-2 text-[11px] opacity-80">{q ? chatMessageText(q) : "Original message"}</span>; })()}
-              {message.body ?? "Media message"}
-            </MessageActionTrigger>}
-            {(() => { const a = parseAttachment(message.attachment); return a?.type === "reel" ? <ReelChatCard reel={a} onActions={() => setMenuFor(message)} /> : a?.type === "aura" ? <AuraChatCard aura={a} /> : null; })()}
-            {mine && message.status === "failed" ? <button onClick={() => void retry(message)} className="mt-1 text-[11px] text-destructive underline">Not sent · Tap to retry</button> : <span className="mt-0.5 text-[10px] text-muted-foreground">{message.status === "sending" ? "Sending…" : ago(message.created_at)}</span>}
+          const card = parseAttachment(message.attachment);
+          return <div key={message.id} data-testid={mine ? "message-mine" : "message-theirs"} className={cn("flex w-full", mine ? "justify-end" : "justify-start")}>
+            <div className={cn("flex w-fit min-w-0 max-w-[82%] flex-col", mine ? "ml-auto items-end" : "mr-auto items-start")}>
+              {!card && <MessageActionTrigger onActions={() => setMenuFor(message)} className={cn("vz-msg-bubble block w-fit min-w-0 max-w-full whitespace-pre-wrap break-words rounded-2xl border border-glass-border px-4 py-2.5 text-left text-sm [overflow-wrap:anywhere] [word-break:break-word]", mine ? "vz-bubble-out rounded-br-md" : "rounded-bl-md", message.status === "sending" && "opacity-70")}>
+                {message.reply_to && (() => { const q = messages.data?.find(m => m.id === message.reply_to); return <span className="mb-1 block max-w-full truncate border-l-2 border-magenta pl-2 text-[11px] opacity-80">{q ? chatMessageText(q) : "Original message"}</span>; })()}
+                {message.body ?? "Media message"}
+              </MessageActionTrigger>}
+              {card?.type === "reel" && <ReelChatCard reel={card} onActions={() => setMenuFor(message)} />}
+              {card?.type === "aura" && <AuraChatCard aura={card} />}
+              {card?.type === "media" && <div onContextMenu={event => { event.preventDefault(); setMenuFor(message); }}><ChatMediaCard media={card} /></div>}
+              <span className="mt-0.5 flex items-center gap-2 text-[10px] text-muted-foreground">
+                {mine && message.status === "failed" ? <button onClick={() => void retry(message)} className="text-[11px] text-destructive underline">Not sent · Tap to retry</button> : <span>{message.status === "sending" ? "Sending…" : ago(message.created_at)}</span>}
+                {card && <button type="button" onClick={() => setMenuFor(message)} aria-label="Message options" className="px-1"><MoreHorizontal className="h-3 w-3" /></button>}
+              </span>
+            </div>
           </div>;
-        })}<div ref={bottom} /></div>
-        <div className="vz-composer-dock">
+        })}</div>
+        {notice && <p role="status" className="text-center text-sm text-muted-foreground">{notice}</p>}
+        </div>
+        <div className="shrink-0 px-3 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
         {replyTo && <div className="vz-mini-capsule mb-1 flex items-center gap-2 rounded-xl px-3 py-1.5 text-xs"><Reply className="h-3.5 w-3.5 shrink-0 text-magenta" /><span className="min-w-0 flex-1 truncate">Replying to: {chatMessageText(replyTo)}</span><button aria-label="Cancel reply" onClick={() => setReplyTo(null)}><X className="h-4 w-4" /></button></div>}
-        <ChatComposer onSend={sendChat} onBattle={() => setBattle(true)} onLoot={() => setPaid({ title: "Surprise Vibe Pack", price: "$1.99", description: "A surprise set of animated vibe stickers to send in chat. What a pack can contain is shown before you pay." })} />
+        <ChatComposer key={active} onSend={sendChat} onSendMedia={sendMedia} onBattle={() => setBattle(true)} onGift={() => setGift(true)} />
         </div>
       </>}
     </>}
-    {notice && <p role="status" className="text-sm text-muted-foreground">{notice}</p>}
-    <ActionDialog title={battle ? "Aura Battle" : null} description="A holographic duel needs both participants’ shared Aura Cards and consent. No opponent score or match is available yet." onClose={() => setBattle(false)}><Button asChild className="bg-gradient-vyzun"><Link to="/">Create your Aura Card</Link></Button></ActionDialog>
     <PaidActionSheet action={paid} onClose={() => setPaid(null)} />
     {chatMenu && (() => { const pref = prefs.data?.[chatMenu]; const name = threads.data?.people[chatMenu]?.username; const close = () => setChatMenu(null); return <div className="fixed inset-0 z-[60] flex items-end justify-center bg-black/50 p-4 pb-[max(1rem,env(safe-area-inset-bottom))]" onClick={close}>
       <div role="menu" aria-label="Chat actions" className="vz-msg-menu w-full max-w-sm overflow-hidden rounded-3xl p-2" onClick={e => e.stopPropagation()}>
@@ -489,7 +540,7 @@ export function MessagesView({ startWith }: { startWith?: string } = {}) {
           { label: pref?.muted ? "🔔 Unmute" : "🔇 Mute", run: () => void setPref(chatMenu, { muted: !pref?.muted }) },
           { label: pref?.pinned_at ? "📌 Unpin" : "📌 Pin", run: () => void setPref(chatMenu, { pinned_at: pref?.pinned_at ? null : new Date().toISOString() }) },
           { label: pref?.archived ? "📦 Unarchive" : "📦 Archive Chat", run: () => void setPref(chatMenu, { archived: !pref?.archived }) },
-          { label: "🗑️ Delete Chat", danger: true, run: () => { const id = chatMenu; void setPref(id, { cleared_at: new Date().toISOString(), pinned_at: null, archived: false }).then(() => cache.removeQueries({ queryKey: chatKey(id) })); } },
+          { label: "🗑️ Delete Chat", danger: true, run: () => setConfirmDelete(chatMenu) },
         ].map(item => <button key={item.label} role="menuitem" onClick={() => { item.run(); close(); }} className={cn("flex w-full items-center gap-3 rounded-2xl px-3 py-3 text-sm font-medium active:bg-muted", item.danger && "text-destructive")}>{item.label}</button>)}
       </div>
     </div>; })()}
@@ -504,12 +555,12 @@ export function MessagesView({ startWith }: { startWith?: string } = {}) {
         ].map(({ label, icon: Icon, run, ...rest }) => <Button variant="ghost" key={label} role="menuitem" onClick={() => { run(); setMenuFor(null); }} className={cn("h-auto w-full justify-start gap-3 rounded-2xl px-3 py-3 text-sm font-medium active:bg-muted", "danger" in rest && "text-destructive")}><Icon className="h-4 w-4" />{label}</Button>)}
       </div>
     </div>}
-    <ChatInfoSheet person={infoOpen ? person : null} onClose={() => setInfoOpen(false)} muted={!!activePref?.muted} onMute={() => void toggleMute()} look={activeLook} onLook={setLook} shared={shared} onSearch={() => setThreadSearch("")} restricted={isRestricted} blocked={isBlocked} onRestrict={() => void toggleRestrict()} onBlock={() => void toggleBlock()} onReport={() => { if (person) setReport({ kind: "user", targetId: person.id }); }} />
+    <ChatInfoSheet person={infoOpen ? person : null} onClose={() => setInfoOpen(false)} muted={!!activePref?.muted} onMute={() => void toggleMute()} look={activeLook} onLook={setLook} shared={shared} onSearch={() => setThreadSearch("")} disappear={disappear} onDisappear={value => void setDisappear(value)} restricted={isRestricted} blocked={isBlocked} onRestrict={() => void toggleRestrict()} onBlock={() => void toggleBlock()} onReport={() => { if (person) setReport({ kind: "user", targetId: person.id }); }} />
     <UserSafetyDialogs me={session?.user.id} userId={person?.id} handle={handle} report={report} onReportClose={() => setReport(null)} confirmBlock={confirmBlock} onBlockClose={() => setConfirmBlock(false)} onBlocked={() => { setInfoOpen(false); setActive(null); }} />
-    <ActionDialog title={confirmDelete ? "Delete this chat?" : null} description="The conversation is removed from your Messages. Clearing also unsends every message you sent in it." onClose={() => setConfirmDelete(null)}>
+    <ActionDialog title={confirmDelete ? "Delete this chat?" : null} description="Only your side changes. The other person keeps their copy." onClose={() => setConfirmDelete(null)}>
       {confirmDelete && <div className="grid gap-2">
-        <Button variant="destructive" onClick={() => void deleteChat(confirmDelete, false)}>Delete Full Chat</Button>
-        <Button variant="outline" onClick={() => void deleteChat(confirmDelete, true)}>Clear Conversation & Delete</Button>
+        <Button variant="outline" onClick={() => void deleteChat(confirmDelete, false)}>Clear messages only</Button>
+        <Button variant="destructive" onClick={() => void deleteChat(confirmDelete, true)}>Delete entire chat</Button>
       </div>}
     </ActionDialog>
   </section>;

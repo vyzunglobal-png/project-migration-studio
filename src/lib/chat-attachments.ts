@@ -1,7 +1,11 @@
 /** Structured chat attachments. Links are never sent as plain text for in-app content. */
 export type ReelAttachment = { type: "reel"; reel_id: string; video_url: string | null; caption: string; creator_username: string; creator_avatar: string | null };
 export type AuraAttachment = { type: "aura"; score: number; title: string; colors: [string, string]; creativity: number; depth: number; confidence: number; energy: number };
-export type ChatAttachment = ReelAttachment | AuraAttachment;
+/** A private photo, video or voice note; `path` is inside the chat-media bucket: <chat>/<sender>/<file>. */
+export type MediaAttachment = { type: "media"; kind: "image" | "video" | "audio"; path: string };
+export type ChatAttachment = ReelAttachment | AuraAttachment | MediaAttachment;
+
+const MEDIA_PATH = /^[0-9a-f-]{36}\/[0-9a-f-]{36}\/[0-9a-f-]{36}\.[a-z0-9]{2,5}$/i;
 
 const UUID = /^[0-9a-f-]{36}$/i;
 const str = (v: unknown, max: number) => typeof v === "string" ? v.slice(0, max) : "";
@@ -16,6 +20,9 @@ export function parseAttachment(raw: unknown): ChatAttachment | null {
     const video = str(a["video_url"], 2000);
     return { type: "reel", reel_id: a["reel_id"], video_url: /^https:\/\//.test(video) ? video : null, caption: str(a["caption"], 200), creator_username: str(a["creator_username"], 40), creator_avatar: /^https:\/\//.test(str(a["creator_avatar"], 2000)) ? str(a["creator_avatar"], 2000) : null };
   }
+  if (a["type"] === "media" && typeof a["path"] === "string" && MEDIA_PATH.test(a["path"]) && (a["kind"] === "image" || a["kind"] === "video" || a["kind"] === "audio")) {
+    return { type: "media", kind: a["kind"], path: a["path"] };
+  }
   if (a["type"] === "aura") {
     const colors = Array.isArray(a["colors"]) ? a["colors"] : [];
     return { type: "aura", score: num(a["score"]), title: str(a["title"], 60) || "Aura", colors: [color(colors[0]), color(colors[1])], creativity: num(a["creativity"]), depth: num(a["depth"]), confidence: num(a["confidence"]), energy: num(a["energy"]) };
@@ -28,6 +35,7 @@ export function chatMessageText(message: { body: string | null; attachment?: unk
   const attachment = parseAttachment(message.attachment);
   if (attachment?.type === "reel") return `Reel by @${attachment.creator_username}${attachment.caption ? ` · ${attachment.caption}` : ""}`;
   if (attachment?.type === "aura") return `${attachment.title} · ${attachment.score}% Aura`;
+  if (attachment?.type === "media") return attachment.kind === "image" ? "📷 Photo" : attachment.kind === "video" ? "🎬 Video" : "🎙️ Voice note";
   return message.body ?? "Media message";
 }
 
