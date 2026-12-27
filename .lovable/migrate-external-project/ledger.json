@@ -1,0 +1,112 @@
+{
+  "source": "code-archive",
+  "artifact": "project-revival-main_1.zip",
+  "note": "The archive carries a ledger from an earlier migration into another project. Its statuses do not apply here. First build is frontend only; Lovable Cloud is the next step.",
+  "capabilities": [
+    {
+      "capability": "code",
+      "source": "TanStack Start app (VYZUN): routes, components, hooks, tests",
+      "outcome": "migrate",
+      "status": "verified",
+      "next_action": "None. Typecheck and tests pass; screens open as a guest without errors."
+    },
+    {
+      "capability": "schema",
+      "source": "15 SQL migrations (0000-0014)",
+      "outcome": "migrate",
+      "status": "pending",
+      "next_action": "Enable Lovable Cloud, then apply source-schema/*.sql in order"
+    },
+    {
+      "capability": "records",
+      "source": "Postgres tables; no record export in archive",
+      "outcome": "migrate",
+      "status": "pending",
+      "next_action": "Request per-table CSV or JSON exports"
+    },
+    {
+      "capability": "auth_identities",
+      "source": "Email/password, Google, phone OTP; no user export",
+      "outcome": "migrate",
+      "status": "pending",
+      "next_action": "Set up sign-in in Lovable Cloud; request user export (emails and original IDs)"
+    },
+    {
+      "capability": "authorization",
+      "source": "RLS policies, user_roles, requireSupabaseAuth middleware",
+      "outcome": "migrate",
+      "status": "pending",
+      "next_action": "Apply policies with the schema and test across two accounts"
+    },
+    {
+      "capability": "uploaded_file_bytes",
+      "source": "Private buckets avatars, reel-media, reels, posts; no file bytes in archive",
+      "outcome": "migrate",
+      "status": "pending",
+      "next_action": "Create private buckets; request existing media files"
+    },
+    {
+      "capability": "external_providers",
+      "source": "Lovable AI Gateway; OpenStreetMap tiles, Nominatim/Photon search (keyless)",
+      "outcome": "preserve",
+      "status": "partial",
+      "next_action": "Map tiles load without keys. AI needs Lovable Cloud; music search and map place search not exercised."
+    },
+    {
+      "capability": "public_endpoints",
+      "source": "src/routes/api/public/vyzun-ai.ts",
+      "outcome": "preserve",
+      "status": "pending",
+      "next_action": "Verify once sign-in exists"
+    },
+    {
+      "capability": "callbacks",
+      "source": "Google OAuth",
+      "outcome": "migrate",
+      "status": "pending",
+      "next_action": "Enable Google sign-in in Lovable Cloud"
+    },
+    {
+      "capability": "webhooks",
+      "source": "None detected",
+      "outcome": "none",
+      "status": "verified",
+      "next_action": "None"
+    },
+    {
+      "capability": "schedules",
+      "source": "None detected",
+      "outcome": "none",
+      "status": "verified",
+      "next_action": "None"
+    },
+    {
+      "capability": "secrets",
+      "source": "Only platform-provided keys (LOVABLE_API_KEY, backend keys)",
+      "outcome": "preserve",
+      "status": "pending",
+      "next_action": "Provided when Lovable Cloud is enabled"
+    },
+    {
+      "capability": "payments",
+      "source": "Price list in src/lib/pricing.ts; no provider connected in source, Pay stays locked",
+      "outcome": "preserve",
+      "status": "pending",
+      "next_action": "None unless the owner asks to connect payments"
+    },
+    {
+      "capability": "cutover",
+      "source": "New backend and domain",
+      "outcome": "migrate",
+      "status": "pending",
+      "next_action": "After Cloud setup and data import"
+    },
+    {
+      "capability": "verification",
+      "source": "Build, tests, routes, data flow",
+      "outcome": "migrate",
+      "status": "partial",
+      "next_action": "Guest flows checked. Accounts, uploads, chat, reels publishing and AI wait for Lovable Cloud."
+    }
+  ]
+}
