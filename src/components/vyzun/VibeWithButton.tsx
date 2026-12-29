@@ -1,3 +1,4 @@
+import { memo } from "react";
 import { Check, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useT, useVyzun } from "@/lib/vyzun-store";
@@ -12,7 +13,7 @@ import { cn } from "@/lib/utils";
  * VYZUN terminology: Vibers = followers, Vibing = following.
  * Signed in: real Cloud connection with an instant (optimistic) toggle. Guests: device-only list.
  */
-export function VibeWithButton({
+export const VibeWithButton = memo(function VibeWithButton({
   username,
   className,
 }: {
@@ -38,24 +39,20 @@ export function VibeWithButton({
     }));
   }
 
-  const label = isVibing ? t("profile.vibing") : t("social.vibeWith");
-
+  // Following is a calm, flat button matching "Message"; not following is the filled gradient pill.
   return (
     <Button
+      variant={isVibing ? "outline" : "default"}
       onClick={toggle}
       aria-pressed={isVibing}
       className={cn(
-        "flex min-w-0 flex-1 items-center justify-center gap-1.5 rounded-xl py-2.5 text-sm font-semibold tap active:tap-active",
-        "rv-vibe text-primary-foreground",
+        "flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl px-3 text-sm font-semibold",
+        isVibing ? "text-foreground" : "rv-vibe rounded-full text-primary-foreground",
         className,
       )}
     >
-      {isVibing ? (
-        <Check className="h-4 w-4 shrink-0" />
-      ) : (
-        <Plus className="h-4 w-4 shrink-0" />
-      )}
-      <span className="truncate">{label}</span>
+      {isVibing ? <Check className="h-4 w-4 shrink-0" /> : <Plus className="h-4 w-4 shrink-0" />}
+      <span>{isVibing ? t("profile.vibing") : t("social.vibeWith")}</span>
     </Button>
   );
-}
+});

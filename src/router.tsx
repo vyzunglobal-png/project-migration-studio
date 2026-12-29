@@ -14,6 +14,9 @@ export const getRouter = () => {
     scrollRestoration: true,
     // Lets Query own freshness; set caching defaults on the QueryClient, not the router.
     defaultPreloadStaleTime: 0,
+    // Fetch a screen's code as soon as a finger or pointer touches its link.
+    defaultPreload: "intent",
+    defaultPreloadDelay: 0,
   });
 
   return router;
