@@ -346,10 +346,10 @@ export const ReelSlide = memo(function ReelSlide({ reel, liked, likeCount, comme
           </Link>
           {!isOwn && (
             <Button
+              variant={connection.vibing ? "outline" : "default"}
               onClick={onVibeWith}
-              disabled={connection.toggle.isPending}
               aria-pressed={connection.vibing}
-              className="rv-vibe h-8 shrink-0 rounded-full px-3 text-xs font-bold"
+              className="rv-vibe h-8 shrink-0 whitespace-nowrap rounded-full px-3 text-xs font-bold"
             >
               {connection.vibing ? `✓ ${t("profile.vibing")}` : `+ ${t("social.vibeWith")}`}
             </Button>
